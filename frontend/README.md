@@ -1,6 +1,6 @@
 # PubMed Spatial Tracker — Frontend
 
-全静态 React + Vite 前端，用于浏览、筛选和搜索 9,148 篇空间转录组学文献（DeepSeek LLM 标注）。
+全静态 React + Vite 前端，用于浏览、筛选和搜索空间转录组学文献（当前 12,214 篇，DeepSeek LLM 标注）。
 
 ## 快速开始
 
@@ -43,7 +43,7 @@ annotated_articles.csv  ──┐  (LLM 标注：category/tags/technology/...)
 articles.csv           ──┘  (PubMed 元数据：abstract/mesh_terms/keywords)
 ```
 
-以 PMID 为键合并两个 CSV，生成包含全部字段的 JSON（9,148 条，约 19 MB）。
+以 PMID 为键合并两个 CSV，生成包含全部字段的 JSON（12,214 条，约 26 MB）。
 
 ## 技术栈
 
@@ -53,4 +53,4 @@ articles.csv           ──┘  (PubMed 元数据：abstract/mesh_terms/keywor
 
 ## 数据来源
 
-`public/data/articles.json` 由 `scripts/convert_csv.py` 从 `data/spatial_tracker/annotated_articles.csv` 生成，包含全部 9,148 篇文献的 LLM 标注信息。
+`public/data/articles.json` 由 `scripts/convert_csv.py` 从 `data/spatial_tracker/annotated_articles.csv` 生成，书目字段（标题、年份等）以 `articles.csv` 为准，合并 LLM 标注信息。

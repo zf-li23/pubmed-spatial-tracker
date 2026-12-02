@@ -26,8 +26,25 @@ OUT_PATH = "data/spatial_tracker/articles.csv"
 QUERY = ('("Spatial Transcriptomics"[MeSH Major Topic]'
          ' OR "spatial transcriptom*"[Title/Abstract]'
          ' OR "spatially resolved transcriptom*"[Title/Abstract])'
-         ' AND hasabstract[text] AND english[Language]'
-         ' AND 2016:2026[dp]')
+         ' AND hasabstract[text] AND english[Language]')
+START_YEAR = 2016
+END_YEAR = time.localtime().tm_year  # always include the current year
+# ESearch returns at most 10,000 IDs per query, so search one publication year at a time.
+ESEARCH_LIMIT = 9999
+
+
+def search_all(query: str, search_fn, start: int = START_YEAR, end: int = END_YEAR) -> List[str]:
+    seen, pmids = set(), []
+    for year in range(start, end + 1):
+        ids = search_fn(f'({query}) AND {year}[dp]', retmax=ESEARCH_LIMIT)
+        if len(ids) >= ESEARCH_LIMIT:
+            raise RuntimeError(f'{year}: {len(ids)} hits reaches the ESearch cap; split this year further')
+        print(f'  {year}: {len(ids)}')
+        for i in ids:
+            if i not in seen:
+                seen.add(i)
+                pmids.append(i)
+    return pmids
 
 
 def search_pubmed_entrez(query: str, retmax: int = 20000) -> List[str]:
@@ -120,7 +137,9 @@ def search_pubmed_fallback(query: str, retmax: int = 20000) -> List[str]:
     # lightweight fallback using NCBI URL (no Entrez dependency)
     import urllib.request, urllib.parse, xml.etree.ElementTree as ET
     BASE = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils"
-    params = {'db': 'pubmed', 'term': query, 'retmax': retmax, 'email': EMAIL, 'tool': 'pubmed_tracker'}
+    params = {'db': 'pubmed', 'term': query, 'retmax': retmax, 'tool': 'pubmed_tracker'}
+    if EMAIL:
+        params['email'] = EMAIL
     url = f"{BASE}/esearch.fcgi?{urllib.parse.urlencode(params)}"
     with urllib.request.urlopen(url, timeout=30) as r:
         txt = r.read().decode()
@@ -135,15 +154,20 @@ def fetch_details_fallback(pmids: List[str], batch: int = 100, save_every: int =
     total = len(pmids)
     for i in tqdm(range(0, total, batch), desc="Fetching", unit="batch"):
         batch_ids = pmids[i:i+batch]
-        params = {'db': 'pubmed', 'id': ','.join(batch_ids), 'retmode': 'xml', 'email': EMAIL}
-        url = f"{BASE}/efetch.fcgi?{urllib.parse.urlencode(params)}"
-        for attempt in range(3):
+        params = {'db': 'pubmed', 'id': ','.join(batch_ids), 'retmode': 'xml', 'tool': 'pubmed_tracker'}
+        if EMAIL:
+            params['email'] = EMAIL
+        data = urllib.parse.urlencode(params).encode()
+        xml = None
+        for attempt in range(5):
             try:
-                with urllib.request.urlopen(url, timeout=60) as r:
+                with urllib.request.urlopen(f"{BASE}/efetch.fcgi", data=data, timeout=120) as r:
                     xml = r.read().decode()
                 break
             except Exception:
-                time.sleep(2)
+                time.sleep(2 * (attempt + 1))
+        if xml is None:
+            raise RuntimeError(f'efetch failed for batch starting at {i}')
         # parse xml
         root = ET.fromstring(xml)
         for art in root.findall('.//PubmedArticle'):
@@ -154,15 +178,25 @@ def fetch_details_fallback(pmids: List[str], batch: int = 100, save_every: int =
             a = med.find('Article')
             if a is None:
                 continue
-            title = a.findtext('ArticleTitle', '')
-            abs_parts = [p.text or '' for p in a.findall('.//AbstractText')]
-            abstract = ' '.join(abs_parts)
+            text = lambda el: ''.join(el.itertext()).strip() if el is not None else ''
+            title = text(a.find('ArticleTitle'))
+            abstract = ' '.join(text(p) for p in a.findall('.//AbstractText'))
             mesh = [h.findtext('DescriptorName', '') for h in med.findall('.//MeshHeading')]
+            keywords = [text(k) for k in med.findall('.//KeywordList/Keyword')]
             journal = a.findtext('Journal/Title', '')
+            doi = ''
+            for aid in art.findall('PubmedData/ArticleIdList/ArticleId'):
+                if aid.get('IdType') == 'doi':
+                    doi = (aid.text or '').strip()
+                    break
+            pd_el = a.find('Journal/JournalIssue/PubDate')
+            pub_year = ''
+            if pd_el is not None:
+                pub_year = (pd_el.findtext('Year') or pd_el.findtext('MedlineDate') or '')[:4]
             records.append({
-                'pmid': pmid, 'title': title, 'abstract': abstract,
-                'pub_year': (a.findtext('.//Journal/JournalIssue/PubDate/Year') or '')[:4],
-                'journal': journal, 'mesh_terms': '; '.join(mesh)
+                'pmid': pmid, 'doi': doi, 'title': title, 'abstract': abstract,
+                'pub_year': pub_year, 'journal': journal,
+                'mesh_terms': '; '.join(mesh), 'keywords': '; '.join(keywords),
             })
         time.sleep(0.35)
         if incremental and (i // batch) % save_every == 0 and i > 0:
@@ -181,9 +215,9 @@ def main(argv=None):
 
     print('Searching PubMed...')
     if HAVE_ENTREZ:
-        pmids = search_pubmed_entrez(QUERY, retmax=args.retmax)
+        pmids = search_all(QUERY, search_pubmed_entrez)
     else:
-        pmids = search_pubmed_fallback(QUERY, retmax=args.retmax)
+        pmids = search_all(QUERY, search_pubmed_fallback)
     print(f'Found {len(pmids)} articles')
     if HAVE_ENTREZ:
         arts = fetch_details_entrez(pmids, batch=args.batch, save_every=args.save_every, out=args.out, incremental=args.incremental)

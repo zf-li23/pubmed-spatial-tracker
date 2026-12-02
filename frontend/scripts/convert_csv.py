@@ -47,6 +47,10 @@ def main():
         for row in csv.DictReader(f):
             pid = row['pmid'].strip()
             meta[pid] = {
+                'title': row.get('title', '').strip(),
+                'doi': row.get('doi', '').strip(),
+                'pub_year': row.get('pub_year', '').strip(),
+                'journal': row.get('journal', '').strip(),
                 'abstract': row.get('abstract', '').strip(),
                 'mesh_terms': split_semicolon(row.get('mesh_terms', '')),
                 'keywords': split_semicolon(row.get('keywords', '')),
@@ -58,18 +62,22 @@ def main():
     with open(ANNOTATED_PATH, 'r', encoding='utf-8') as f:
         for row in csv.DictReader(f):
             pid = row['pmid'].strip()
-            m = meta.get(pid, {})
-            if not m:
+            m = meta.get(pid)
+            if m is None:
+                # No longer returned by the PubMed query (retracted / re-indexed): leave it out.
                 missing += 1
-                m = {'abstract': '', 'mesh_terms': [], 'keywords': []}
+                continue
+            if not row['category'].strip():
+                continue  # failed annotation
 
             article = {
                 'pmid': pid,
-                'title': row['title'].strip(),
-                'doi': row['doi'].strip(),
+                # Bibliographic fields come from articles.csv, which is refreshed on every fetch.
+                'title': m['title'],
+                'doi': m['doi'],
                 'abstract': m['abstract'],
-                'pub_year': row['pub_year'].strip(),
-                'journal': row['journal'].strip(),
+                'pub_year': m['pub_year'],
+                'journal': m['journal'],
                 'mesh_terms': m['mesh_terms'],
                 'keywords': m['keywords'],
                 # LLM 标注
@@ -90,7 +98,7 @@ def main():
     size_mb = os.path.getsize(OUT_PATH) / (1024 * 1024)
     print(f"✅ Merged {len(articles)} articles → {OUT_PATH} ({size_mb:.1f} MB)")
     if missing:
-        print(f"⚠️  {missing} articles missing from articles.csv (no abstract/mesh/keywords)")
+        print(f"⚠️  Skipped {missing} annotated articles that are no longer in articles.csv")
 
 
 if __name__ == '__main__':

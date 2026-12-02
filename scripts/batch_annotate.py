@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 import pandas as pd
@@ -128,7 +129,7 @@ def call_deepseek(
             {"role": "user", "content": user_content},
         ],
         "temperature": 0.05,
-        "max_tokens": 1024,
+        "max_tokens": 4096,  # v4-flash reasons first; reasoning tokens count toward this cap
         "response_format": {"type": "json_object"},
     }
 
@@ -171,6 +172,24 @@ def call_deepseek(
     return None
 
 
+def _make_record(row, annot):
+    return {
+        "pmid": str(row.get("pmid", "")),
+        "title": row.get("title", ""),
+        "doi": row.get("doi", ""),
+        "pub_year": row.get("pub_year", ""),
+        "journal": row.get("journal", ""),
+        "category": annot.get("category", ""),
+        "tags": "; ".join(annot.get("tags", [])),
+        "technology": "; ".join(annot.get("technology", [])),
+        "biological_topic": annot.get("biological_topic") or "",
+        "has_new_data": annot.get("has_new_data", False),
+        "has_code": annot.get("has_code", False),
+        "is_preprint": annot.get("is_preprint", False),
+        "confidence": annot.get("confidence", ""),
+    }
+
+
 def annotate_batch(
     articles,
     api_key,
@@ -180,30 +199,32 @@ def annotate_batch(
     sleep_per_article=0.2,
     out="data/spatial_tracker/annotated_articles.csv",
     start_from=0,
+    workers=8,
 ):
-    total = len(articles)
+    """Annotate every article whose PMID is not yet in `out`, `workers` requests at a time.
+
+    Failed calls are not written, so re-running the script retries them.
+    Existing rows with an empty category (failures from older runs) are retried too.
+    """
     Path(out).parent.mkdir(parents=True, exist_ok=True)
 
     results = []
-    existing_pmids = set()
     if os.path.isfile(out):
         try:
-            existing = pd.read_csv(out)
-            results = existing.to_dict("records")
-            existing_pmids = {str(r["pmid"]) for r in results if pd.notna(r.get("pmid"))}
-            print(f"   ↻ Found existing output: {len(results)} annotations loaded — will skip duplicates")
-            if start_from == 0:
-                start_from = 0  # still iterate from beginning to skip via PMID
+            existing = pd.read_csv(out, dtype=str, keep_default_na=False)
+            results = [r for r in existing.to_dict("records") if r.get("category", "").strip()]
+            dropped = len(existing) - len(results)
+            print(f"   ↻ Found existing output: {len(results)} annotations loaded — will skip these PMIDs"
+                  + (f" ({dropped} empty rows will be retried)" if dropped else ""))
         except (pd.errors.EmptyDataError, KeyError):
             print("   ⚠️  Could not read existing output — starting fresh")
+    done = {str(r["pmid"]) for r in results}
 
-    for idx in tqdm(range(start_from, total), desc="Annotating", unit="article"):
-        row = articles.iloc[idx]
-        pmid = str(row.get("pmid", ""))
+    todo = [articles.iloc[i] for i in range(start_from, len(articles))
+            if str(articles.iloc[i].get("pmid", "")) not in done]
+    print(f"   {len(todo)} articles to annotate with {workers} workers")
 
-        if pmid in existing_pmids:
-            continue
-
+    def work(row):
         annot = call_deepseek(
             title=str(row.get("title", "")),
             abstract=str(row.get("abstract", "")),
@@ -213,46 +234,27 @@ def annotate_batch(
             model=model,
             base_url=base_url,
         )
-
-        record = {
-            "pmid": pmid,
-            "title": row.get("title", ""),
-            "doi": row.get("doi", ""),
-            "pub_year": row.get("pub_year", ""),
-            "journal": row.get("journal", ""),
-            "category": "",
-            "tags": "",
-            "technology": "",
-            "biological_topic": "",
-            "has_new_data": False,
-            "has_code": False,
-            "is_preprint": False,
-            "confidence": "",
-        }
-
-        if annot:
-            record["category"] = annot.get("category", "")
-            record["tags"] = "; ".join(annot.get("tags", []))
-            record["technology"] = "; ".join(annot.get("technology", []))
-            record["biological_topic"] = annot.get("biological_topic") or ""
-            record["has_new_data"] = annot.get("has_new_data", False)
-            record["has_code"] = annot.get("has_code", False)
-            record["is_preprint"] = annot.get("is_preprint", False)
-            record["confidence"] = annot.get("confidence", "")
-
-        results.append(record)
-
-        if (idx + 1) % batch_size == 0:
-            pd.DataFrame(results).to_csv(out, index=False)
-            tqdm.write(f"  💾 Saved {len(results)} annotations to {out}")
-
         time.sleep(sleep_per_article)
+        return row, annot
+
+    failed = 0
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = [pool.submit(work, row) for row in todo]
+        for n, fut in enumerate(tqdm(as_completed(futures), total=len(futures),
+                                     desc="Annotating", unit="article"), 1):
+            row, annot = fut.result()
+            if annot:
+                results.append(_make_record(row, annot))
+            else:
+                failed += 1
+            if n % batch_size == 0:
+                pd.DataFrame(results).to_csv(out, index=False)
 
     if results:
         pd.DataFrame(results).to_csv(out, index=False)
         print(f"\n✅ Saved {len(results)} annotations to {out}")
-    else:
-        print("\n⚠️  No results to save.")
+    if failed:
+        print(f"⚠️  {failed} articles failed and were not saved — re-run to retry them")
 
     return results
 
@@ -271,6 +273,8 @@ def main(argv=None):
                    help="How often to save incremental output (default: %(default)d)")
     p.add_argument("--sleep", type=float, default=0.2,
                    help="Seconds between API calls (default: %(default).1f)")
+    p.add_argument("--workers", type=int, default=8,
+                   help="Concurrent API requests (default: %(default)d)")
     p.add_argument("--max-articles", type=int, default=None,
                    help="Limit number of articles to annotate (for testing)")
     p.add_argument("--start-from", type=int, default=0,
@@ -285,7 +289,7 @@ def main(argv=None):
         sys.exit(1)
 
     print("📖 Reading articles...")
-    df = pd.read_csv(args.input)
+    df = pd.read_csv(args.input, dtype=str, keep_default_na=False)
     print(f"   Loaded {len(df)} articles from {args.input}")
 
     if args.max_articles:
@@ -309,6 +313,7 @@ def main(argv=None):
         sleep_per_article=args.sleep,
         out=args.output,
         start_from=args.start_from,
+        workers=args.workers,
     )
 
     if results:
