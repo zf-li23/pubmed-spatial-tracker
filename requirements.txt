@@ -1,34 +1,5 @@
-# Core data
-numpy>=1.24
+# Data fetching & annotation scripts (scripts/)
 pandas>=1.5
-scipy>=1.11
-
-# ML & stats
-scikit-learn>=1.3
-xgboost>=1.7
-# Deep learning
-torch>=2.0
-transformers>=4.30
-
-# Graph (PGB GCN/GraphSAGE)
-networkx>=3.0
-
-# HTTP & IO
 requests>=2.31
 tqdm>=4.60
-
-# LLM Annotation (DeepSeek API)
-openai>=1.0
-
-# Parallel
-joblib>=1.3
-
-# Plotting (results analysis)
-matplotlib>=3.7
-seaborn>=0.12
-
-# Text processing
-scikit-learn>=1.3  # TfidfVectorizer, NearestNeighbors
-
-# Nearest neighbors (k-NN graph for GCN)
-scikit-learn>=1.3
+biopython>=1.81   # optional: Entrez client for pubmed_search.py (falls back to raw E-utilities)

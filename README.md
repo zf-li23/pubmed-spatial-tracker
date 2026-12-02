@@ -1,236 +1,75 @@
 # PubMed Spatial Tracker
 
-> **机器学习概论 课程大作业** — 面向生物医学文献的多策略多标签分类研究
-> 聚焦空间转录组学（Spatial Transcriptomics）领域
+空间转录组学（Spatial Transcriptomics）文献知识库：从 PubMed 抓取文献，用 LLM 打标签，然后在一个静态网站上浏览、筛选、搜索。
+
+- **网站**：https://zf-li23.github.io/pubmed-spatial-tracker/
+- **规模**：9,148 篇（2016–2026），全部由 DeepSeek-v4-flash 标注
+
+> 这个仓库原先是一门机器学习课程的大作业（多数据集 × 多算法的文献分类实验）。实验、报告、幻灯片都已从主分支移除，完整版本保存在 tag [`course-final`](../../tree/course-final) 中。
 
 ---
 
-**报告与演示文稿：**
-- 📄 [`REPORT.pdf`](REPORT.pdf) — 完整实验报告（11 页）
-- 📊 [`PRESENTATION.pptx`](PRESENTATION.pptx) — 汇报幻灯片（23 页）
+## 标签体系
 
----
+每篇文献有 4 个维度的标注，定义在 [`scripts/batch_annotate.py`](scripts/batch_annotate.py) 开头：
 
-## 项目目标
-
-通过 **7 组实验 × 115 组子任务（98.3% 完成）** 的系统性比较，构建一个**多数据集 × 多算法 × 多文本表示**的实验框架，量化不同方法在生物医学文献分类上的表现，并应用于空间转录组学文献的自动标注与分类。
-
-**核心发现**：PML 预训练 + ST 微调的 BioBERT+MLP 达到 **F1=0.9143** 🏆，比直接训练提升 +9.6%。
-
----
-
-## 快速开始
-
-### 环境准备
-
-```bash
-# CPU 环境
-conda create -n pubmed-tracker python=3.13
-conda activate pubmed-tracker
-pip install -r requirements.txt
-
-# GPU 环境（BioBERT+MLP 微调用）
-conda create -n biobert_env python=3.12
-pip install torch==2.5.1+cu121 --index-url https://download.pytorch.org/whl/cu121
-pip install -r requirements.txt
-```
-
-### 数据准备
-
-```bash
-# 下载原始数据集（OHSUMED / PML / PGB）
-bash data/download_ohsumed.sh
-bash data/download_pubmed_multilabel.sh
-bash data/download_pgb.sh
-
-# 空间转录组学数据集已内置
-# data/spatial_tracker/articles.csv       — 9,148 篇原始文献
-# data/spatial_tracker/annotated_articles.csv — LLM 标注结果
-```
-
-### 运行实验
-
-```bash
-# 查看所有实验说明
-cat experiments/README.md
-
-# 本地快速测试（小规模子集）
-bash experiments/001_classical_matrix/run.sh
-bash experiments/006_st_benchmark/run.sh
-
-# 完整复现（建议在 Slurm 集群上）
-sbatch experiments/001_classical_matrix/run_exp.slurm
-
-# GPU 实验
-sbatch --gres=gpu:1 experiments/002_biobert_mlp/run_exp.slurm
-```
-
-### 生成图表与报告
-
-```bash
-# 生成全部 5 张复合图和 42 个独立面板
-conda activate report-env  # 或使用已有环境
-python report/scripts/fig1_dataset_overview.py
-python report/scripts/fig2_classical_matrix.py
-python report/scripts/fig3_unsupervised_multilabel_graph.py
-python report/scripts/fig4_st_benchmark_transfer.py
-python report/scripts/fig5_umap.py
-
-# 编译实验报告（需要 XeLaTeX）
-cd report && xelatex report.tex && xelatex report.tex
-
-# 生成汇报 PPT
-conda run -n zf-li23 python report/gen_ppt.py
-```
-
----
-
-## 数据集
-
-通过 **7 组实验 × 115 组子任务（98.3% 完成）** 的系统性比较，构建一个**多数据集 × 多算法 × 多文本表示**的实验框架，量化不同方法在生物医学文献分类上的表现，并应用于空间转录组学文献的自动标注与分类。
-
-**核心发现**：PML 预训练 + ST 微调的 BioBERT+MLP 达到 **F1=0.9143** 🏆，比直接训练提升 +9.6%。
-
----
-
-## 数据集
-
-| 数据集 | 规模 | 标签数 | 角色 | 来源 |
-|---|---|---|---|---|
-| **OHSUMED** | ~10K 篇（采样） | 1,650 MeSH 标签 | 大规模稀疏标签基准 | TREC-9 Filtering Track |
-| **PubMed-MultiLabel (PML)** | 10K 篇 | 16 类别 | 粗粒度快速实验 | Kaggle |
-| **PGB** | 5K 篇（采样） | 3 类节点分类 | 图结构方法验证 | PubMed Graph Benchmark |
-| **Spatial Tracker (ST)** | **9,148 篇** | **6 类别** | **目标应用** | 自建（PubMed 检索+LLM 标注） |
-
-**Spatial Tracker 标签体系**：6 类别（Research/Technology/Review/Protocol/Data Resource/Benchmark）+ 15 分析标签 + 19 技术平台 + 17 生物学领域。9,148 篇全部由 DeepSeek-v4-flash 批量标注完成。
-
----
-
-## 实验结果总览
-
-### Exp 001: 经典算法矩阵（84/84 完成 ✅）
-
-7 模型 × 4 特征 × 3 数据集 = 84 组，5 折交叉验证。
-
-**最佳组合**：
-| 数据集 | 特征 | 最佳模型 | F1-macro |
-|---|---|---|---|
-| OHSUMED | TF-IDF | AdaBoost | **0.1687** |
-| PML | BioBERT | LogisticReg | **0.6710** 🏆 |
-| PGB | TF-IDF | AdaBoost | **0.4215** |
-
-### Exp 002: BioBERT+MLP 端到端微调（3/3 ✅）
-
-| 数据集 | F1-macro | 时间 |
+| 维度 | 数量 | 示例 |
 |---|---|---|
-| OHSUMED | 0.0013 | 17min |
-| PML | **0.6411** | 19min |
-| PGB | **0.3601** | 9min |
+| 类别（单选） | 6 | Research / Technology / Review / Protocol / Data Resource / Benchmark |
+| 分析标签（多选） | 15 | Spatial Domain Identification、Cell-Cell Communication、Cell-Type Deconvolution … |
+| 技术平台（多选） | 19 | Visium、MERFISH、Slide-seq、Stereo-seq、Xenium、CosMx … |
+| 生物学领域（多选） | 17 | Cancer、Neuroscience、Developmental Biology、Immunology … |
 
-### Exp 003: LDA+无监督聚类（3/3 ✅）
-
-| 数据集 | NMI |
-|---|---|
-| OHSUMED | **0.44** |
-| PML | 0.10 |
-| PGB | 0.005 |
-
-### Exp 004: 多标签策略（6/6 ✅）
-
-CC on PML 最优：**F1=0.5796** 🏆，BR 与 LP 持平 0.5686。
-
-### Exp 005: 图模型（8/9 ✅）
-
-| 方法 | F1-macro |
-|---|---|
-| **GCN** | **0.4125** 🏆 |
-| Node2Vec | ~0.3324 |
-| GraphSAGE | ~0.3324 |
-
-### Exp 006: ST 基准测试（3/3 ✅）
-
-| 方法 | F1-macro | Accuracy |
-|---|---|---|
-| TF-IDF + SVM | 0.6365 | 0.9167 |
-| BioBERT + LR | 0.8068 | 0.9298 |
-| **BioBERT + MLP** | **0.8444** 🏆 | **0.9434** |
-
-### Exp 007: 迁移微调（11/13 完成 ✅）
-
-| 预训练域 | 算法 | 直接训练 | 微调后 | 增益 |
-|---|---|---|---|---|
-| PML (16 标签) | BioBERT+MLP | 0.8345 | **0.9143** 🏆 | **+9.6%** 🔥 |
-| OHSUMED (1,650 标签) | BioBERT+MLP | 0.8345 | 0.8503 | +1.9% |
-| ST (k-NN 图) | GCN | — | 0.7716 | — |
-| ST (k-NN 图) | GraphSAGE | — | 0.7603 | — |
+另外还有置信度（high / medium / low），以及"是否有新数据 / 新代码"两个指示位。当前数据的分布统计见 [`docs/annotation_stats.md`](docs/annotation_stats.md)。
 
 ---
 
-## 方法总览
-
-**文本表示（5 种）**：TF-IDF / BioBERT 嵌入(768d) / LDA(15 topics) / Meta 特征 / Node2Vec(128d)
-
-**分类算法（12 种）**：NaiveBayes / k-NN / SVM / LogisticReg / RandomForest / AdaBoost / XGBoost / BioBERT+MLP / LDA+KMeans / Node2Vec / GCN / GraphSAGE
-
----
-
-## 项目结构
+## 目录结构
 
 ```
-src/                    # 核心代码
-├── datasets/           # 4 数据集加载器（统一 BiomedDataset 接口）
-├── features/           # 5 种文本表示提取器
-├── models/             # 14 种算法实现
-├── annotate/           # DeepSeek API 批量标注管
-├── evaluation/         # 评估指标
-├── search/             # PubMed 检索
-├── config.py           # 实验配置
-└── pipeline.py         # 实验调度
-
-experiments/            # 7 组可复现实验
-├── 000_query_analysis/ # PubMed 检索式设计
-├── 001_classical_matrix/ # 7×4×3=84 组经典算法矩阵
-├── 002_biobert_mlp/    # BioBERT+MLP 端到端微调
-├── 003_lda_cluster/    # LDA+KMeans 无监督聚类
-├── 004_multilabel_strategy/ # BR/CC/LP 多标签策略
-├── 005_graph_models/   # Node2Vec/GCN/GraphSAGE 图模型
-├── 006_st_benchmark/   # ST 三方法基准测试
-└── 007_transfer_learning/ # 迁移微调探索
-
-data/
-└── spatial_tracker/    # 9,148 篇已标注文献
-
-report/                 # 分析报告
-├── experiment_retrospective.md  # 完整实验回顾
-├── annotation_stats.md          # 标注统计分析
-├── glossary.md                  # 完整术语词典
-├── report.tex                   # 实验报告（11页，含5张图）
-├── proposal.tex                 # 课程 proposal
-└── scripts/                     # 数据可视化脚本
+data/spatial_tracker/
+├── articles.csv                    # PubMed 元数据（标题、摘要、MeSH、关键词、期刊、DOI…）
+├── annotated_articles.csv          # LLM 标注结果（以 PMID 关联）
+└── annotated_articles_report.json  # 最近一次标注的汇总
+scripts/
+├── pubmed_search.py                # 第 1 步：检索并抓取 PubMed 文献
+└── batch_annotate.py               # 第 2 步：调用 DeepSeek API 标注
+frontend/                           # React + Vite 静态网站（详见 frontend/README.md）
+docs/annotation_stats.md            # 标注分布统计
+.github/workflows/deploy.yml        # 推送到 main 后自动构建并部署到 GitHub Pages
 ```
 
 ---
 
-## 环境
+## 更新知识库
 
 ```bash
-conda create -n pubmed-tracker python=3.13
-conda activate pubmed-tracker
 pip install -r requirements.txt
 
-# GPU 环境（BioBERT+MLP 微调）
-conda create -n biobert_env python=3.12
-pip install torch==2.5.1+cu121 --index-url https://download.pytorch.org/whl/cu121
-pip install -r requirements.txt
+# 1. 重新抓取 PubMed（会按检索式拉取全部结果，覆盖 articles.csv）
+export NCBI_EMAIL=you@example.com        # NCBI E-utilities 要求提供联系邮箱
+python scripts/pubmed_search.py --incremental
+
+# 2. 标注新文献（已标注过的 PMID 会自动跳过，只标新增的）
+export DEEPSEEK_API_KEY=sk-...
+python scripts/batch_annotate.py
+
+# 3. 本地预览（可选）
+cd frontend && npm install && python3 scripts/convert_csv.py && npm run dev
+
+# 4. 提交两个 CSV 并推送到 main，GitHub Actions 会自动重新生成 JSON 并部署网站
+git add data/spatial_tracker && git commit -m "Update articles" && git push
 ```
 
-### 打包（提交用）
+**检索式**写在 `scripts/pubmed_search.py` 的 `QUERY` 中：
 
-```bash
-# 生成提交用 ZIP（不含 publications/ 和 .github/）
-git ls-files | grep -v "^publications/" | grep -v "^.github/" \
-  | zip -@ pubmed-spatial-tracker-submission.zip
+```
+("Spatial Transcriptomics"[MeSH Major Topic]
+  OR "spatial transcriptom*"[Title/Abstract]
+  OR "spatially resolved transcriptom*"[Title/Abstract])
+AND hasabstract[text] AND english[Language] AND 2016:2026[dp]
 ```
 
-生成 `pubmed-spatial-tracker-submission.zip`（~33 MB，212 个文件）。
-原始数据集（OHSUMED/PML/PGB）不包含在内——通过 `data/download_*.sh` 脚本下载。
+注意年份范围写死为 `2016:2026`，到 2027 年要改成新的上限才能抓到新文献。
+
+**修改标签体系**：编辑 `batch_annotate.py` 里的 `CATEGORIES` / `TAGS_DATA_ANALYSIS` / `TECHNOLOGY_PLATFORMS` / `BIOLOGICAL_TOPICS` 和对应的 prompt。改完之后旧标注不会自动更新；如果要全部重新标注，先删掉 `annotated_articles.csv` 再运行。

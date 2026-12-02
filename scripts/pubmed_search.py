@@ -20,7 +20,8 @@ import pandas as pd
 from tqdm import tqdm
 
 # Defaults
-EMAIL = "zf.li@siat.ac.cn"
+# NCBI asks for a contact email on E-utilities requests; set NCBI_EMAIL in your shell.
+EMAIL = os.environ.get("NCBI_EMAIL", "")
 OUT_PATH = "data/spatial_tracker/articles.csv"
 QUERY = ('("Spatial Transcriptomics"[MeSH Major Topic]'
          ' OR "spatial transcriptom*"[Title/Abstract]'
