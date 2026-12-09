@@ -1,6 +1,6 @@
 # PubMed Spatial Tracker — Frontend
 
-全静态 React + Vite 前端，用于浏览、筛选和搜索空间转录组学文献（当前 12,214 篇，DeepSeek LLM 标注）。
+全静态 React + Vite 前端，按标签页（Transcriptomics / Proteomics / Multi-omics & Other）浏览、筛选和搜索 LLM 标注的空间组学文献。
 
 ## 快速开始
 
@@ -38,12 +38,13 @@ npm run build
 ## 数据流程
 
 ```
-annotated_articles.csv  ──┐  (LLM 标注：category/tags/technology/...)
-                          ├── scripts/convert_csv.py ──→ public/data/articles.json
-articles.csv           ──┘  (PubMed 元数据：abstract/mesh_terms/keywords)
+data/<domain>/annotated_articles.csv  ──┐  (LLM 标注：category/tags/technology/...)
+                                        ├── scripts/convert_csv.py ──→ public/data/<domain>.json
+data/<domain>/articles.csv           ──┘  (PubMed 元数据：title/abstract/mesh_terms/...)
+                                                                  └─→ public/data/index.json（可用的标签页及篇数）
 ```
 
-以 PMID 为键合并两个 CSV，生成包含全部字段的 JSON（12,214 条，约 26 MB）。
+每个领域（`transcriptomics` / `proteomics` / `multiomics`）以 PMID 为键合并两个 CSV，生成一份 JSON；网站按标签页按需加载。还没有数据的领域会被跳过，只有一个领域时不显示标签栏。
 
 ## 技术栈
 
@@ -53,4 +54,4 @@ articles.csv           ──┘  (PubMed 元数据：abstract/mesh_terms/keywor
 
 ## 数据来源
 
-`public/data/articles.json` 由 `scripts/convert_csv.py` 从 `data/spatial_tracker/annotated_articles.csv` 生成，书目字段（标题、年份等）以 `articles.csv` 为准，合并 LLM 标注信息。
+`public/data/*.json` 由 `scripts/convert_csv.py` 生成（CI 中自动执行，不提交到仓库），书目字段（标题、年份等）以 `articles.csv` 为准，合并 LLM 标注信息。

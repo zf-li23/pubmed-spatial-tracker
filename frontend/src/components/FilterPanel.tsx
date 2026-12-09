@@ -1,9 +1,11 @@
+import { useState, useMemo } from 'react';
 import { FilterState, FilterOptions } from '../types';
 
 interface FilterPanelProps {
   options: FilterOptions;
   filters: FilterState;
   onToggle: (key: keyof FilterState, value: string) => void;
+  onShowPeripheral: (v: boolean) => void;
   onClearAll: () => void;
 }
 
@@ -41,13 +43,14 @@ function CheckboxGroup({
   );
 }
 
-export default function FilterPanel({ options, filters, onToggle, onClearAll }: FilterPanelProps) {
+export default function FilterPanel({ options, filters, onToggle, onShowPeripheral, onClearAll }: FilterPanelProps) {
   const hasAnyFilter =
     filters.years.size > 0 ||
     filters.categories.size > 0 ||
     filters.tags.size > 0 ||
     filters.technologies.size > 0 ||
     filters.biologicalTopics.size > 0 ||
+    filters.modalities.size > 0 ||
     filters.journals.size > 0;
 
   return (
@@ -61,10 +64,24 @@ export default function FilterPanel({ options, filters, onToggle, onClearAll }: 
         )}
       </div>
 
+      {options.hasRelevance && (
+        <div className="filter-group">
+          <label className="filter-toggle" title="Articles where the technique is used only marginally or without spatial analysis">
+            <input
+              type="checkbox"
+              checked={filters.showPeripheral}
+              onChange={e => onShowPeripheral(e.target.checked)}
+            />
+            Show peripheral articles ({options.peripheralCount.toLocaleString()})
+          </label>
+        </div>
+      )}
+
       <CheckboxGroup label="Year" values={options.years} selected={filters.years} onToggle={onToggle} groupKey="years" />
       <CheckboxGroup label="Category" values={options.categories} selected={filters.categories} onToggle={onToggle} groupKey="categories" />
       <CheckboxGroup label="Tags" values={options.tags} selected={filters.tags} onToggle={onToggle} groupKey="tags" />
       <CheckboxGroup label="Technology" values={options.technologies} selected={filters.technologies} onToggle={onToggle} groupKey="technologies" />
+      <CheckboxGroup label="Modalities" values={options.modalities} selected={filters.modalities} onToggle={onToggle} groupKey="modalities" />
       <CheckboxGroup label="Biological Topic" values={options.biologicalTopics} selected={filters.biologicalTopics} onToggle={onToggle} groupKey="biologicalTopics" />
 
       {/* 期刊：可搜索下拉 */}
@@ -81,7 +98,6 @@ export default function FilterPanel({ options, filters, onToggle, onClearAll }: 
 }
 
 /** 期刊搜索选择器 */
-import { useState, useMemo } from 'react';
 
 function JournalSelector({
   journals,

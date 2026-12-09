@@ -1,134 +1,180 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
-import { Article, FilterState } from './types';
-import { loadArticles, filterArticles, extractFilterOptions, emptyFilter } from './utils';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { Article, DomainInfo, FilterState } from './types';
+import { loadDomains, loadArticles, filterArticles, extractFilterOptions, emptyFilter, EMPTY_OPTIONS } from './utils';
 import SearchBar from './components/SearchBar';
 import FilterPanel from './components/FilterPanel';
 import DataTable from './components/DataTable';
 import ArticleDetail from './components/ArticleDetail';
 
+/** 当前标签页保存在 URL hash 里（#proteomics），便于分享和刷新后保持 */
+const hashDomain = () => decodeURIComponent(window.location.hash.replace(/^#/, ''));
+
 export default function App() {
+  const [domains, setDomains] = useState<DomainInfo[]>([]);
+  const [domain, setDomain] = useState<string>('');
   const [articles, setArticles] = useState<Article[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filters, setFilters] = useState<FilterState>(emptyFilter);
   const [page, setPage] = useState(1);
   const [selectedArticle, setSelectedArticle] = useState<Article | null>(null);
+  const cache = useRef<Record<string, Article[]>>({});
 
-  // 加载数据
+  // 读取标签页列表
   useEffect(() => {
-    loadArticles()
-      .then(data => {
-        setArticles(data);
-        setLoading(false);
+    loadDomains()
+      .then(ds => {
+        setDomains(ds);
+        const h = hashDomain();
+        setDomain(ds.some(d => d.id === h) ? h : ds[0].id);
       })
-      .catch(err => {
-        setError(err.message);
-        setLoading(false);
-      });
+      .catch(err => { setError(err.message); setLoading(false); });
   }, []);
 
-  // 提取筛选选项（数据加载后）
-  const filterOptions = useMemo(() => {
-    if (articles.length === 0) return { years: [], categories: [], tags: [], technologies: [], biologicalTopics: [], journals: [] };
-    return extractFilterOptions(articles);
-  }, [articles]);
+  // 浏览器前进/后退切换标签页
+  useEffect(() => {
+    const onHash = () => {
+      const h = hashDomain();
+      if (domains.some(d => d.id === h)) setDomain(h);
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, [domains]);
 
-  // 筛选后的文章
+  // 切换标签页：加载数据（已加载过的直接用缓存），重置筛选和详情
+  useEffect(() => {
+    if (!domain) return;
+    if (hashDomain() !== domain) window.history.replaceState(null, '', `#${domain}`);
+    setFilters(emptyFilter());
+    setSelectedArticle(null);
+    if (cache.current[domain]) {
+      setArticles(cache.current[domain]);
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    let cancelled = false;
+    loadArticles(domain)
+      .then(data => {
+        cache.current[domain] = data;
+        if (!cancelled) { setArticles(data); setLoading(false); }
+      })
+      .catch(err => { if (!cancelled) { setError(err.message); setLoading(false); } });
+    return () => { cancelled = true; };
+  }, [domain]);
+
+  const switchDomain = useCallback((id: string) => {
+    window.history.pushState(null, '', `#${id}`);
+    setDomain(id);
+  }, []);
+
+  const filterOptions = useMemo(
+    () => (articles.length === 0 ? EMPTY_OPTIONS : extractFilterOptions(articles)),
+    [articles],
+  );
+
   const filtered = useMemo(() => filterArticles(articles, filters), [articles, filters]);
 
-  // 筛选变更时重置页码
   useEffect(() => { setPage(1); }, [filters]);
 
-  // 切换筛选器值（仅 Set 类型字段）
   const handleToggle = useCallback((key: keyof FilterState, value: string) => {
     setFilters(prev => {
-      const set = prev[key] as Set<string>;
-      const nextSet = new Set(set);
-      if (nextSet.has(value)) {
-        nextSet.delete(value);
-      } else {
-        nextSet.add(value);
-      }
+      const nextSet = new Set(prev[key] as Set<string>);
+      if (nextSet.has(value)) nextSet.delete(value);
+      else nextSet.add(value);
       return { ...prev, [key]: nextSet };
     });
   }, []);
 
-  // 搜索框
   const handleSearch = useCallback((v: string) => {
     setFilters(prev => ({ ...prev, search: v }));
   }, []);
 
-  // 清除全部筛选
-  const handleClearAll = useCallback(() => {
-    setFilters(emptyFilter());
+  const handleShowPeripheral = useCallback((v: boolean) => {
+    setFilters(prev => ({ ...prev, showPeripheral: v }));
   }, []);
 
-  // 统计
-  const stats = useMemo(() => {
-    const total = articles.length;
-    const withData = articles.filter(a => a.has_new_data).length;
-    const withCode = articles.filter(a => a.has_code).length;
-    return { total, withData, withCode };
-  }, [articles]);
+  const handleClearAll = useCallback(() => {
+    setFilters(prev => ({ ...emptyFilter(), showPeripheral: prev.showPeripheral }));
+  }, []);
 
-  if (loading) {
-    return (
-      <div className="app-loading">
-        <div className="spinner" />
-        <p>Loading {stats.total > 0 ? stats.total.toLocaleString() : ''} articles…</p>
-      </div>
-    );
-  }
+  // 统计（随 peripheral 开关变化，与表格口径一致）
+  const stats = useMemo(() => {
+    const shown = filters.showPeripheral ? articles : articles.filter(a => a.relevance !== 'peripheral');
+    return {
+      total: shown.length,
+      withData: shown.filter(a => a.has_new_data).length,
+      withCode: shown.filter(a => a.has_code).length,
+    };
+  }, [articles, filters.showPeripheral]);
+
+  const current = domains.find(d => d.id === domain);
 
   if (error) {
     return (
       <div className="app-error">
         <h2>Failed to load data</h2>
         <p>{error}</p>
-        <p className="error-hint">Make sure you have run <code>python3 scripts/convert_csv.py</code> to generate <code>public/data/articles.json</code>.</p>
+        <p className="error-hint">Make sure you have run <code>python3 scripts/convert_csv.py</code> to generate <code>public/data/</code>.</p>
       </div>
     );
   }
 
   return (
     <div className="app">
-      {/* Header */}
       <header className="app-header">
         <div className="header-left">
           <h1>PubMed Spatial Tracker</h1>
-          <p className="header-subtitle">
-            LLM-annotated spatial transcriptomics literature database
-          </p>
+          <p className="header-subtitle">{current?.subtitle ?? 'LLM-annotated spatial omics literature'}</p>
         </div>
-        <div className="header-stats">
-          <div className="stat">
-            <span className="stat-num">{stats.total.toLocaleString()}</span>
-            <span className="stat-label">Articles</span>
+        {!loading && (
+          <div className="header-stats">
+            <div className="stat">
+              <span className="stat-num">{stats.total.toLocaleString()}</span>
+              <span className="stat-label">Articles</span>
+            </div>
+            <div className="stat">
+              <span className="stat-num">{stats.withData.toLocaleString()}</span>
+              <span className="stat-label">With Data</span>
+            </div>
+            <div className="stat">
+              <span className="stat-num">{stats.withCode.toLocaleString()}</span>
+              <span className="stat-label">With Code</span>
+            </div>
           </div>
-          <div className="stat">
-            <span className="stat-num">{stats.withData.toLocaleString()}</span>
-            <span className="stat-label">With Data</span>
-          </div>
-          <div className="stat">
-            <span className="stat-num">{stats.withCode.toLocaleString()}</span>
-            <span className="stat-label">With Code</span>
-          </div>
-        </div>
+        )}
       </header>
 
-      {/* 详情页 */}
-      {selectedArticle ? (
+      {domains.length > 1 && (
+        <nav className="domain-tabs" role="tablist">
+          {domains.map(d => (
+            <button
+              key={d.id}
+              role="tab"
+              aria-selected={d.id === domain}
+              className={`domain-tab ${d.id === domain ? 'active' : ''}`}
+              onClick={() => switchDomain(d.id)}
+            >
+              {d.label}
+              <span className="domain-tab-count">{d.count.toLocaleString()}</span>
+            </button>
+          ))}
+        </nav>
+      )}
+
+      {loading ? (
+        <div className="app-loading">
+          <div className="spinner" />
+          <p>Loading {current ? `${current.count.toLocaleString()} ${current.label.toLowerCase()} ` : ''}articles…</p>
+        </div>
+      ) : selectedArticle ? (
         <div className="main-area">
           <main className="content">
-            <ArticleDetail
-              article={selectedArticle}
-              onBack={() => setSelectedArticle(null)}
-            />
+            <ArticleDetail article={selectedArticle} onBack={() => setSelectedArticle(null)} />
           </main>
         </div>
       ) : (
         <>
-          {/* 搜索栏 */}
           <div className="search-row">
             <SearchBar value={filters.search} onChange={handleSearch} />
             <span className="result-count">
@@ -137,12 +183,12 @@ export default function App() {
             </span>
           </div>
 
-          {/* 主区域 */}
           <div className="main-area">
             <FilterPanel
               options={filterOptions}
               filters={filters}
               onToggle={handleToggle}
+              onShowPeripheral={handleShowPeripheral}
               onClearAll={handleClearAll}
             />
             <main className="content">
@@ -157,7 +203,6 @@ export default function App() {
         </>
       )}
 
-      {/* Footer */}
       <footer className="app-footer">
         <p>
           PubMed Spatial Tracker · LLM annotations by DeepSeek ·{' '}

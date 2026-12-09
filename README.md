@@ -1,6 +1,6 @@
 # PubMed Spatial Tracker
 
-空间转录组学（Spatial Transcriptomics）文献知识库：从 PubMed 抓取文献，用 LLM 打标签，然后在一个静态网站上浏览、筛选、搜索。
+空间组学（Spatial Omics）文献知识库：从 PubMed 抓取空间转录组、空间蛋白组、空间多组学及其他空间组学文献，用 LLM 打标签，在一个静态网站上分标签页浏览、筛选、搜索。
 
 - **网站**：https://zf-li23.github.io/pubmed-spatial-tracker/
 - **规模**：12,214 篇（2016 年至今，最近更新 2026-12-02），全部由 DeepSeek-v4-flash 标注
@@ -11,7 +11,7 @@
 
 ## 标签体系
 
-每篇文献有 4 个维度的标注，定义在 [`scripts/batch_annotate.py`](scripts/batch_annotate.py) 开头：
+每篇文献有 4 个维度的标注，定义在 [`scripts/domains.py`](scripts/domains.py)：
 
 | 维度 | 数量 | 示例 |
 |---|---|---|
@@ -20,23 +20,23 @@
 | 技术平台（多选） | 19 | Visium、MERFISH、Slide-seq、Stereo-seq、Xenium、CosMx … |
 | 生物学领域（多选） | 17 | Cancer、Neuroscience、Developmental Biology、Immunology … |
 
-另外还有置信度（high / medium / low），以及"是否有新数据 / 新代码"两个指示位。当前数据的分布统计见 [`docs/annotation_stats.md`](docs/annotation_stats.md)。
+另外还有置信度（high / medium / low），以及"是否有新数据 / 新代码"两个指示位。当前数据的分布统计见 [`docs/annotation_stats/transcriptomics.md`](docs/annotation_stats/transcriptomics.md)。
 
 ---
 
 ## 目录结构
 
 ```
-data/spatial_tracker/
+data/transcriptomics/
 ├── articles.csv                    # PubMed 元数据（标题、摘要、MeSH、关键词、期刊、DOI…）
 ├── annotated_articles.csv          # LLM 标注结果（以 PMID 关联）
 └── annotated_articles_report.json  # 最近一次标注的汇总
 scripts/
 ├── pubmed_search.py                # 第 1 步：检索并抓取 PubMed 文献
 ├── batch_annotate.py               # 第 2 步：调用 DeepSeek API 标注
-└── annotation_stats.py             # 第 3 步：重新生成 docs/annotation_stats.md
+└── annotation_stats.py             # 第 3 步：重新生成 docs/annotation_stats/transcriptomics.md
 frontend/                           # React + Vite 静态网站（详见 frontend/README.md）
-docs/annotation_stats.md            # 标注分布统计
+docs/annotation_stats/transcriptomics.md            # 标注分布统计
 .github/workflows/deploy.yml        # 推送到 main 后自动构建并部署到 GitHub Pages
 ```
 
@@ -70,7 +70,7 @@ git add data docs && git commit -m "Update articles" && git push
 - 标题、年份等书目信息以 `articles.csv` 为准（每次抓取都会刷新）；已不在检索结果中的文献（撤稿、重新索引）不会显示在网站上。
 - 标注每篇约 3k tokens（v4-flash 先推理再输出）。余额不足时会报 `402 Payment Required`，充值后重跑第 2 步即可补齐。
 
-**检索式**写在 `scripts/pubmed_search.py` 的 `QUERY` 中：
+**检索式**写在 `scripts/domains.py` 中（下面是 transcriptomics）：
 
 ```
 ("Spatial Transcriptomics"[MeSH Major Topic]
@@ -81,4 +81,4 @@ AND hasabstract[text] AND english[Language]
 
 脚本从 `START_YEAR = 2016` 到当前年份逐年检索（PubMed ESearch 单次最多返回 10,000 条，单年超过会报错提示拆分）。
 
-**修改标签体系**：编辑 `batch_annotate.py` 里的 `CATEGORIES` / `TAGS_DATA_ANALYSIS` / `TECHNOLOGY_PLATFORMS` / `BIOLOGICAL_TOPICS` 和对应的 prompt。改完之后旧标注不会自动更新；如果要全部重新标注，先删掉 `annotated_articles.csv` 再运行。
+**修改标签体系**：编辑 `scripts/domains.py` 里对应领域的 `tags` / `technologies`（prompt 由它自动生成）。改完之后旧标注不会自动更新；如果要全部重新标注，先删掉 `annotated_articles.csv` 再运行。

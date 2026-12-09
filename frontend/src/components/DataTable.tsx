@@ -47,7 +47,7 @@ export default function DataTable({ articles, page, onPageChange, onArticleClick
           </thead>
           <tbody>
             {displayed.map(a => (
-              <tr key={a.pmid}>
+              <tr key={a.pmid} className={a.relevance === 'peripheral' ? 'row-peripheral' : undefined}>
                 <td className="col-title">
                   <a
                     className="title-link"
@@ -134,6 +134,9 @@ function CompactBadges({ article }: { article: Article }) {
 
   return (
     <span className="badge-row">
+      {article.relevance === 'peripheral' && (
+        <span className="badge badge-peripheral" title="Peripheral: technique used marginally or without spatial analysis">P</span>
+      )}
       {article.has_new_data && (
         <span className="badge badge-data" title="Has New Data (collected new experimental data)">📊</span>
       )}

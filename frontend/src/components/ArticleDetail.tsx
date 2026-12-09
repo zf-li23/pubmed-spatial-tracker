@@ -1,4 +1,4 @@
-import { Article, CONFIDENCE_MAP, CATEGORY_COLORS } from '../types';
+import { Article, CONFIDENCE_MAP, CATEGORY_COLORS, RELEVANCE_MAP } from '../types';
 
 interface ArticleDetailProps {
   article: Article;
@@ -73,6 +73,26 @@ export default function ArticleDetail({ article, onBack }: ArticleDetailProps) {
               : '—'}
           </span>
         </div>
+
+        {article.modalities && (
+          <div className="detail-anno-row">
+            <span className="detail-anno-label">Modalities:</span>
+            <span className="detail-anno-values">
+              {article.modalities.length > 0
+                ? article.modalities.map(t => <span key={t} className="tech-chip">{t}</span>)
+                : '—'}
+            </span>
+          </div>
+        )}
+
+        {article.relevance && (
+          <div className="detail-anno-row">
+            <span className="detail-anno-label">Relevance:</span>
+            <span title={RELEVANCE_MAP[article.relevance]?.title}>
+              {RELEVANCE_MAP[article.relevance]?.label ?? article.relevance}
+            </span>
+          </div>
+        )}
 
         <div className="detail-anno-row">
           <span className="detail-anno-label">Biological Topic:</span>

@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
 """
-合并 annotated_articles.csv + articles.csv（以 PMID 为键），输出 public/data/articles.json。
+For each domain under data/, merge annotated_articles.csv + articles.csv (keyed by PMID)
+into public/data/<domain>.json, and list the available domains in public/data/index.json.
 
-用法：
+Usage:
     python3 scripts/convert_csv.py
 
-输入:
-  - ../../data/spatial_tracker/annotated_articles.csv  (LLM 标注: category/tags/technology/...)
-  - ../../data/spatial_tracker/articles.csv            (PubMed 元数据: abstract/mesh_terms/keywords)
-输出:
-  - ../public/data/articles.json
+Bibliographic fields (title, DOI, year, journal, abstract, MeSH, keywords) come from
+articles.csv, which is refreshed on every fetch; LLM labels come from annotated_articles.csv.
+Annotated articles no longer returned by the PubMed query are left out.
 """
 
 import csv
@@ -19,12 +18,14 @@ import sys
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 FRONTEND_DIR = os.path.dirname(SCRIPT_DIR)
-DATA_DIR = os.path.join(FRONTEND_DIR, '..', 'data', 'spatial_tracker')
-
-ANNOTATED_PATH = os.path.join(DATA_DIR, 'annotated_articles.csv')
-ARTICLES_PATH = os.path.join(DATA_DIR, 'articles.csv')
+DATA_ROOT = os.path.join(FRONTEND_DIR, '..', 'data')
 OUT_DIR = os.path.join(FRONTEND_DIR, 'public', 'data')
-OUT_PATH = os.path.join(OUT_DIR, 'articles.json')
+
+# Tab order on the website; a domain without data yet is skipped.
+DOMAINS = ['transcriptomics', 'proteomics', 'multiomics']
+LIST_FIELDS = ['tags', 'technology', 'modalities']
+
+csv.field_size_limit(10**9)
 
 
 def parse_bool(val: str) -> bool:
@@ -32,55 +33,41 @@ def parse_bool(val: str) -> bool:
 
 
 def split_semicolon(val: str) -> list[str]:
-    return [t.strip() for t in val.split(';') if t.strip()]
+    return [t.strip() for t in (val or '').split(';') if t.strip()]
 
 
-def main():
-    for p in [ANNOTATED_PATH, ARTICLES_PATH]:
-        if not os.path.exists(p):
-            print(f"ERROR: CSV not found at {p}", file=sys.stderr)
-            sys.exit(1)
+def convert(domain: str) -> int | None:
+    src = os.path.join(DATA_ROOT, domain)
+    annotated_path = os.path.join(src, 'annotated_articles.csv')
+    articles_path = os.path.join(src, 'articles.csv')
+    if not (os.path.exists(annotated_path) and os.path.exists(articles_path)):
+        print(f"⏭  {domain}: no data yet, skipped")
+        return None
 
-    # 读取 articles.csv → pmid -> {abstract, mesh_terms, keywords}
     meta: dict[str, dict] = {}
-    with open(ARTICLES_PATH, 'r', encoding='utf-8') as f:
+    with open(articles_path, encoding='utf-8') as f:
         for row in csv.DictReader(f):
-            pid = row['pmid'].strip()
-            meta[pid] = {
-                'title': row.get('title', '').strip(),
-                'doi': row.get('doi', '').strip(),
-                'pub_year': row.get('pub_year', '').strip(),
-                'journal': row.get('journal', '').strip(),
-                'abstract': row.get('abstract', '').strip(),
-                'mesh_terms': split_semicolon(row.get('mesh_terms', '')),
-                'keywords': split_semicolon(row.get('keywords', '')),
-            }
+            meta[row['pmid'].strip()] = row
 
-    # 读取 annotated_articles.csv 并合并
-    articles = []
-    missing = 0
-    with open(ANNOTATED_PATH, 'r', encoding='utf-8') as f:
+    articles, missing = [], 0
+    with open(annotated_path, encoding='utf-8') as f:
         for row in csv.DictReader(f):
             pid = row['pmid'].strip()
             m = meta.get(pid)
             if m is None:
-                # No longer returned by the PubMed query (retracted / re-indexed): leave it out.
                 missing += 1
                 continue
             if not row['category'].strip():
                 continue  # failed annotation
-
             article = {
                 'pmid': pid,
-                # Bibliographic fields come from articles.csv, which is refreshed on every fetch.
-                'title': m['title'],
-                'doi': m['doi'],
-                'abstract': m['abstract'],
-                'pub_year': m['pub_year'],
-                'journal': m['journal'],
-                'mesh_terms': m['mesh_terms'],
-                'keywords': m['keywords'],
-                # LLM 标注
+                'title': m.get('title', '').strip(),
+                'doi': m.get('doi', '').strip(),
+                'abstract': m.get('abstract', '').strip(),
+                'pub_year': m.get('pub_year', '').strip(),
+                'journal': m.get('journal', '').strip(),
+                'mesh_terms': split_semicolon(m.get('mesh_terms', '')),
+                'keywords': split_semicolon(m.get('keywords', '')),
                 'category': row['category'].strip(),
                 'tags': split_semicolon(row['tags']),
                 'technology': split_semicolon(row['technology']),
@@ -89,16 +76,38 @@ def main():
                 'has_code': parse_bool(row['has_code']),
                 'confidence': row['confidence'].strip() or 'medium',
             }
+            # Domain-specific fields (present only in some domains' CSVs)
+            if 'relevance' in row:
+                article['relevance'] = row['relevance'].strip()
+            if 'modalities' in row:
+                article['modalities'] = split_semicolon(row['modalities'])
             articles.append(article)
 
-    os.makedirs(OUT_DIR, exist_ok=True)
-    with open(OUT_PATH, 'w', encoding='utf-8') as f:
+    out_path = os.path.join(OUT_DIR, f'{domain}.json')
+    with open(out_path, 'w', encoding='utf-8') as f:
         json.dump(articles, f, ensure_ascii=False, separators=(',', ':'))
-
-    size_mb = os.path.getsize(OUT_PATH) / (1024 * 1024)
-    print(f"✅ Merged {len(articles)} articles → {OUT_PATH} ({size_mb:.1f} MB)")
+    size_mb = os.path.getsize(out_path) / (1024 * 1024)
+    print(f"✅ {domain}: {len(articles)} articles → {out_path} ({size_mb:.1f} MB)")
     if missing:
-        print(f"⚠️  Skipped {missing} annotated articles that are no longer in articles.csv")
+        print(f"   skipped {missing} annotated articles no longer in articles.csv")
+    return len(articles)
+
+
+def main():
+    os.makedirs(OUT_DIR, exist_ok=True)
+    index = []
+    for d in DOMAINS:
+        n = convert(d)
+        if n:
+            index.append({'id': d, 'count': n})
+    if not index:
+        print("ERROR: no domain data found under data/", file=sys.stderr)
+        sys.exit(1)
+    with open(os.path.join(OUT_DIR, 'index.json'), 'w', encoding='utf-8') as f:
+        json.dump(index, f)
+    stale = os.path.join(OUT_DIR, 'articles.json')  # pre-tabs output
+    if os.path.exists(stale):
+        os.remove(stale)
 
 
 if __name__ == '__main__':

@@ -1,6 +1,6 @@
 """PubMed search & fetch for spatial transcriptomics literature.
 - Prefer Biopython Entrez when available
-- CLI args: --retmax, --batch, --out, --incremental
+- CLI args: --domain, --batch, --out, --incremental
 - Per-batch incremental save and robust retries/timeouts
 """
 import argparse
@@ -19,14 +19,12 @@ except Exception:
 import pandas as pd
 from tqdm import tqdm
 
+from domains import DOMAINS, data_dir
+
 # Defaults
 # NCBI asks for a contact email on E-utilities requests; set NCBI_EMAIL in your shell.
 EMAIL = os.environ.get("NCBI_EMAIL", "")
-OUT_PATH = "data/spatial_tracker/articles.csv"
-QUERY = ('("Spatial Transcriptomics"[MeSH Major Topic]'
-         ' OR "spatial transcriptom*"[Title/Abstract]'
-         ' OR "spatially resolved transcriptom*"[Title/Abstract])'
-         ' AND hasabstract[text] AND english[Language]')
+OUT_PATH = "data/transcriptomics/articles.csv"
 START_YEAR = 2016
 END_YEAR = time.localtime().tm_year  # always include the current year
 # ESearch returns at most 10,000 IDs per query, so search one publication year at a time.
@@ -206,18 +204,22 @@ def fetch_details_fallback(pmids: List[str], batch: int = 100, save_every: int =
 
 def main(argv=None):
     p = argparse.ArgumentParser()
-    p.add_argument('--retmax', type=int, default=20000)
+    p.add_argument('--domain', choices=list(DOMAINS), default='transcriptomics',
+                   help='which tab / PubMed query to fetch (queries live in domains.py)')
     p.add_argument('--batch', type=int, default=100)
-    p.add_argument('--out', type=str, default=OUT_PATH)
+    p.add_argument('--out', type=str, default=None, help='default: data/<domain>/articles.csv')
     p.add_argument('--incremental', action='store_true')
     p.add_argument('--save-every', type=int, default=5, help='save partial file every N batches')
     args = p.parse_args(argv)
+    args.out = args.out or str(data_dir(args.domain) / 'articles.csv')
+    Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+    query = DOMAINS[args.domain]['query']
 
     print('Searching PubMed...')
     if HAVE_ENTREZ:
-        pmids = search_all(QUERY, search_pubmed_entrez)
+        pmids = search_all(query, search_pubmed_entrez)
     else:
-        pmids = search_all(QUERY, search_pubmed_fallback)
+        pmids = search_all(query, search_pubmed_fallback)
     print(f'Found {len(pmids)} articles')
     if HAVE_ENTREZ:
         arts = fetch_details_entrez(pmids, batch=args.batch, save_every=args.save_every, out=args.out, incremental=args.incremental)

@@ -1,4 +1,4 @@
-"""DeepSeek batch annotation for Spatial Tracker."""
+"""DeepSeek batch annotation. Taxonomy and prompts per domain live in domains.py."""
 import argparse
 import json
 import os
@@ -12,92 +12,7 @@ import requests
 from tqdm import tqdm
 
 
-CATEGORIES = ["Research", "Review", "Technology", "Data Resource", "Benchmark", "Protocol"]
-
-TAGS_DATA_ANALYSIS = [
-    "Spatial Domain Identification", "Spatially Variable Genes",
-    "Cell-Type Deconvolution", "Cell-Cell Communication",
-    "Spatial Trajectory Inference", "Spatial Integration",
-    "Multi-Omics Integration", "Niche & Microenvironment",
-    "Gene Imputation", "Spatial Co-Expression", "Image-Based Analysis",
-    "3D Reconstruction", "Benchmarking & Evaluation",
-    "Spatial Preprocessing", "Spatial Data Simulation",
-]
-
-TECHNOLOGY_PLATFORMS = [
-    "Visium", "MERFISH", "Slide-seq", "Stereo-seq", "seqFISH",
-    "Xenium", "CosMx", "STARmap", "GeoMx", "DBiT-seq",
-    "Pixel-seq", "Curio Seeker", "NAVVIX", "Molecular Cartography",
-    "Spatial ATAC-seq", "HDST", "snmC-seq", "Spatial CUT&Tag",
-    "LCM / Microdissection",
-]
-
-BIOLOGICAL_TOPICS = [
-    "Cancer", "Neuroscience", "Developmental Biology", "Immunology",
-    "Cardiovascular", "Liver & Hepatology", "Kidney & Nephrology",
-    "Lung & Respiratory", "Gastrointestinal", "Dermatology",
-    "Musculoskeletal", "Plant Biology", "Aging", "Infectious Disease",
-    "Metabolism", "Regeneration", "Ophthalmology",
-]
-
-SYSTEM_PROMPT = """You are an expert biomedical annotator specializing in spatial transcriptomics literature. Your task is to analyze a PubMed article (title + abstract + MeSH terms + keywords) and classify it into structured labels.
-
-For each article, output a JSON object with the following fields:
-
-1. "category": (string, one of the below) — main article type
-   - "Research" — original research with data analysis and biological findings
-   - "Review" — comprehensive review/survey/perspective
-   - "Technology" — new experimental tech, computational method, or software tool
-   - "Data Resource" — database, atlas, benchmark dataset
-   - "Benchmark" — systematic method comparison
-   - "Protocol" — experimental protocol or guide
-
-2. "tags": (list of strings) — data analysis METHODS used in the article. Choose from the list below. Only include tags explicitly mentioned or clearly implied. Max 4 tags.
-   - "Spatial Domain Identification" — clustering spots into spatial domains
-   - "Spatially Variable Genes" — detecting spatially variable genes
-   - "Cell-Type Deconvolution" — estimating cell-type proportions
-   - "Cell-Cell Communication" — ligand-receptor / cell interaction
-   - "Spatial Trajectory Inference" — pseudotime or trajectory
-   - "Spatial Integration" — aligning multiple slices/samples
-   - "Multi-Omics Integration" — integrating with proteomics etc.
-   - "Niche & Microenvironment" — niche / neighborhood analysis
-   - "Gene Imputation" — imputing missing genes / enhancing resolution
-   - "Spatial Co-Expression" — co-expression or gene regulatory networks
-   - "Image-Based Analysis" — histology image processing / segmentation
-   - "3D Reconstruction" — 3D reconstruction from 2D slices
-   - "Benchmarking & Evaluation" — comparing methods
-   - "Spatial Preprocessing" — QC / normalization / pipeline
-   - "Spatial Data Simulation" — in silico data simulation
-
-3. "technology": (list of strings) — spatial profiling TECHNOLOGIES involved. Choose from the list below. Max 3.
-   - "Visium", "MERFISH", "Slide-seq", "Stereo-seq", "seqFISH", "Xenium", "CosMx", "STARmap", "GeoMx", "DBiT-seq", "Pixel-seq", "Curio Seeker", "NAVVIX", "Molecular Cartography", "Spatial ATAC-seq", "HDST", "snmC-seq", "Spatial CUT&Tag", "LCM / Microdissection"
-   If none of the above match clearly, output an empty list [].
-
-4. "biological_topic": (string or null) — primary application domain. Choose from:
-   "Cancer", "Neuroscience", "Developmental Biology", "Immunology", "Cardiovascular", "Liver & Hepatology", "Kidney & Nephrology", "Lung & Respiratory", "Gastrointestinal", "Dermatology", "Musculoskeletal", "Plant Biology", "Aging", "Infectious Disease", "Metabolism", "Regeneration", "Ophthalmology"
-   If unclear or not applicable, output null.
-
-5. "has_new_data": (bool) — whether the article produced new experimental spatial data
-
-6. "has_code": (bool) — whether the article provides code, software, or web tool
-
-7. "is_preprint": (bool) — whether the article appears to be a preprint
-
-8. "confidence": (string, one of "high", "medium", "low") — your confidence in this annotation
-
-Output ONLY valid JSON, no other text."""
-
-USER_PROMPT_TEMPLATE = """Analyze the following PubMed article for spatial transcriptomics annotation:
-
-Title: {title}
-
-Abstract: {abstract}
-
-MeSH Terms: {mesh_terms}
-
-Keywords: {keywords}
-
-Return a JSON object with the 8 fields as specified in the system prompt."""
+from domains import DOMAINS, data_dir, required_fields, system_prompt, user_prompt_template
 
 
 # ---------------------------------------------------------------------------
@@ -107,6 +22,7 @@ Return a JSON object with the 8 fields as specified in the system prompt."""
 def call_deepseek(
     title, abstract, mesh_terms, keywords,
     api_key,
+    domain="transcriptomics",
     model="deepseek-v4-flash",
     base_url="https://api.deepseek.com",
     timeout=120,
@@ -116,7 +32,7 @@ def call_deepseek(
         "Authorization": f"Bearer {api_key}",
         "Content-Type": "application/json",
     }
-    user_content = USER_PROMPT_TEMPLATE.format(
+    user_content = user_prompt_template(domain).format(
         title=title,
         abstract=abstract[:3000],
         mesh_terms=mesh_terms,
@@ -125,7 +41,7 @@ def call_deepseek(
     payload = {
         "model": model,
         "messages": [
-            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "system", "content": system_prompt(domain)},
             {"role": "user", "content": user_content},
         ],
         "temperature": 0.05,
@@ -146,9 +62,7 @@ def call_deepseek(
             content = data["choices"][0]["message"]["content"]
 
             parsed = json.loads(content)
-            required = ["category", "tags", "technology", "biological_topic",
-                        "has_new_data", "has_code", "is_preprint", "confidence"]
-            for field in required:
+            for field in required_fields(domain):
                 if field not in parsed:
                     raise ValueError(f"Missing field: {field}")
             for bf in ["has_new_data", "has_code", "is_preprint"]:
@@ -172,8 +86,8 @@ def call_deepseek(
     return None
 
 
-def _make_record(row, annot):
-    return {
+def _make_record(row, annot, extra_fields=()):
+    rec = {
         "pmid": str(row.get("pmid", "")),
         "title": row.get("title", ""),
         "doi": row.get("doi", ""),
@@ -188,6 +102,13 @@ def _make_record(row, annot):
         "is_preprint": annot.get("is_preprint", False),
         "confidence": annot.get("confidence", ""),
     }
+    for f in extra_fields:
+        v = annot.get(f["name"])
+        if f["kind"] == "list":
+            rec[f["name"]] = "; ".join(v) if isinstance(v, list) else (v or "")
+        else:
+            rec[f["name"]] = v or ""
+    return rec
 
 
 def annotate_batch(
@@ -197,9 +118,10 @@ def annotate_batch(
     base_url="https://api.deepseek.com",
     batch_size=10,
     sleep_per_article=0.2,
-    out="data/spatial_tracker/annotated_articles.csv",
+    out="data/transcriptomics/annotated_articles.csv",
     start_from=0,
     workers=8,
+    domain="transcriptomics",
 ):
     """Annotate every article whose PMID is not yet in `out`, `workers` requests at a time.
 
@@ -231,6 +153,7 @@ def annotate_batch(
             mesh_terms=str(row.get("mesh_terms", "")),
             keywords=str(row.get("keywords", "")),
             api_key=api_key,
+            domain=domain,
             model=model,
             base_url=base_url,
         )
@@ -244,7 +167,7 @@ def annotate_batch(
                                      desc="Annotating", unit="article"), 1):
             row, annot = fut.result()
             if annot:
-                results.append(_make_record(row, annot))
+                results.append(_make_record(row, annot, DOMAINS[domain]["extra_fields"]))
             else:
                 failed += 1
             if n % batch_size == 0:
@@ -261,10 +184,12 @@ def annotate_batch(
 
 def main(argv=None):
     p = argparse.ArgumentParser()
-    p.add_argument("--input", default="data/spatial_tracker/articles.csv",
-                   help="Input CSV with articles (default: %(default)s)")
-    p.add_argument("--output", default="data/spatial_tracker/annotated_articles.csv",
-                   help="Output CSV path (default: %(default)s)")
+    p.add_argument("--domain", choices=list(DOMAINS), default="transcriptomics",
+                   help="Which tab / taxonomy to annotate (default: %(default)s)")
+    p.add_argument("--input", default=None,
+                   help="Input CSV (default: data/<domain>/articles.csv)")
+    p.add_argument("--output", default=None,
+                   help="Output CSV (default: data/<domain>/annotated_articles.csv)")
     p.add_argument("--model", default="deepseek-v4-flash",
                    help="DeepSeek model name (default: %(default)s)")
     p.add_argument("--base-url", default="https://api.deepseek.com",
@@ -282,6 +207,8 @@ def main(argv=None):
     p.add_argument("--api-key", default=None,
                    help="DeepSeek API key. If not set, reads DEEPSEEK_API_KEY env var.")
     args = p.parse_args(argv)
+    args.input = args.input or str(data_dir(args.domain) / "articles.csv")
+    args.output = args.output or str(data_dir(args.domain) / "annotated_articles.csv")
 
     api_key = args.api_key or os.environ.get("DEEPSEEK_API_KEY")
     if not api_key:
@@ -296,7 +223,7 @@ def main(argv=None):
         df = df.iloc[:args.max_articles]
         print(f"   Annotating first {len(df)} articles (--max-articles)")
 
-    print(f"🤖 Annotating with {args.model} via {args.base_url}")
+    print(f"🤖 Annotating [{args.domain}] with {args.model} via {args.base_url}")
     print(f"   Batch size (save interval): {args.batch_size}")
     print(f"   Sleep between calls: {args.sleep}s")
     if args.start_from > 0:
@@ -314,6 +241,7 @@ def main(argv=None):
         out=args.output,
         start_from=args.start_from,
         workers=args.workers,
+        domain=args.domain,
     )
 
     if results:
@@ -324,6 +252,7 @@ def main(argv=None):
         for cat, cnt in cat_counts.items():
             print(f"   → {cat}: {cnt} ({100*cnt/len(rdf):.1f}%)")
 
+        common_tags = []
         all_tags = []
         for tags_str in rdf["tags"].dropna():
             all_tags.extend([t.strip() for t in tags_str.split(";") if t.strip()])

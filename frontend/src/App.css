@@ -83,6 +83,48 @@ a:hover { text-decoration: underline; }
   letter-spacing: 0.05em;
 }
 
+/* ---- Domain Tabs ---- */
+
+.domain-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 0 32px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+}
+
+.domain-tab {
+  appearance: none;
+  border: none;
+  background: none;
+  padding: 12px 14px 10px;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  border-bottom: 3px solid transparent;
+  cursor: pointer;
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.domain-tab:hover { color: var(--text); }
+.domain-tab.active { color: var(--primary); border-bottom-color: var(--primary); }
+
+.domain-tab-count {
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--text-secondary);
+}
+
+.domain-tab.active .domain-tab-count { background: var(--primary-light); color: var(--primary); }
+
 /* ---- Search Row ---- */
 
 .search-row {
@@ -733,4 +775,22 @@ a:hover { text-decoration: underline; }
 @media (max-width: 600px) {
   .header-stats { gap: 14px; }
   .stat-num { font-size: 1.1rem; }
+}
+
+/* ---- Relevance (proteomics / multi-omics) ---- */
+
+.filter-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.badge-peripheral { background: #f1f5f9; color: var(--text-secondary); font-weight: 700; }
+.row-peripheral .title-link { color: var(--text-secondary); }
+
+@media (max-width: 900px) {
+  .domain-tabs { padding: 0 8px; }
 }
