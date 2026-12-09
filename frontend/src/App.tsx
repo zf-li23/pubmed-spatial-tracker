@@ -1,71 +1,68 @@
-import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { Article, DomainInfo, FilterState } from './types';
-import { loadDomains, loadArticles, filterArticles, extractFilterOptions, emptyFilter, EMPTY_OPTIONS } from './utils';
+import { useState, useEffect, useMemo, useCallback } from 'react';
+import { Article, FilterState, SiteIndex } from './types';
+import { loadIndex, loadArticles, prefetchArticles, filterArticles, extractFilterOptions, emptyFilter, EMPTY_OPTIONS } from './utils';
+import { OVERVIEW } from './domains';
+import Overview from './components/Overview';
 import SearchBar from './components/SearchBar';
 import FilterPanel from './components/FilterPanel';
 import DataTable from './components/DataTable';
 import ArticleDetail from './components/ArticleDetail';
 
-/** 当前标签页保存在 URL hash 里（#proteomics），便于分享和刷新后保持 */
-const hashDomain = () => decodeURIComponent(window.location.hash.replace(/^#/, ''));
+/** 当前页面保存在 URL hash 里（#proteomics），没有 hash 时显示总览页 */
+const hashPage = () => decodeURIComponent(window.location.hash.replace(/^#/, '')) || OVERVIEW;
 
 export default function App() {
-  const [domains, setDomains] = useState<DomainInfo[]>([]);
-  const [domain, setDomain] = useState<string>('');
+  const [index, setIndex] = useState<SiteIndex | null>(null);
+  const [page, setPageId] = useState<string>(hashPage);
+  const [ready, setReady] = useState<Set<string>>(new Set());
   const [articles, setArticles] = useState<Article[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [filters, setFilters] = useState<FilterState>(emptyFilter);
-  const [page, setPage] = useState(1);
+  const [pageNum, setPageNum] = useState(1);
   const [selectedArticle, setSelectedArticle] = useState<Article | null>(null);
-  const cache = useRef<Record<string, Article[]>>({});
 
-  // 读取标签页列表
+  const domains = index?.domains ?? [];
+  const isOverview = page === OVERVIEW || !domains.some(d => d.id === page);
+  const domain = isOverview ? '' : page;
+  const current = domains.find(d => d.id === domain);
+
+  // 读取 index.json，然后在后台依次预加载各标签页（当前标签页优先）
   useEffect(() => {
-    loadDomains()
-      .then(ds => {
-        setDomains(ds);
-        const h = hashDomain();
-        setDomain(ds.some(d => d.id === h) ? h : ds[0].id);
+    loadIndex()
+      .then(idx => {
+        setIndex(idx);
+        const first = hashPage();
+        const order = [...idx.domains.map(d => d.id)].sort((a, b) => (a === first ? -1 : b === first ? 1 : 0));
+        prefetchArticles(order, id => setReady(r => new Set(r).add(id)));
       })
-      .catch(err => { setError(err.message); setLoading(false); });
+      .catch(err => setError(err.message));
   }, []);
 
-  // 浏览器前进/后退切换标签页
+  // 浏览器前进 / 后退
   useEffect(() => {
-    const onHash = () => {
-      const h = hashDomain();
-      if (domains.some(d => d.id === h)) setDomain(h);
-    };
+    const onHash = () => setPageId(hashPage());
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
-  }, [domains]);
+  }, []);
 
-  // 切换标签页：加载数据（已加载过的直接用缓存），重置筛选和详情
+  // 打开一个标签页：用预加载的数据，重置筛选和详情
   useEffect(() => {
-    if (!domain) return;
-    if (hashDomain() !== domain) window.history.replaceState(null, '', `#${domain}`);
     setFilters(emptyFilter());
     setSelectedArticle(null);
-    if (cache.current[domain]) {
-      setArticles(cache.current[domain]);
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
+    if (!domain) return;
     let cancelled = false;
+    setLoading(true);
     loadArticles(domain)
-      .then(data => {
-        cache.current[domain] = data;
-        if (!cancelled) { setArticles(data); setLoading(false); }
-      })
+      .then(data => { if (!cancelled) { setArticles(data); setLoading(false); } })
       .catch(err => { if (!cancelled) { setError(err.message); setLoading(false); } });
     return () => { cancelled = true; };
   }, [domain]);
 
-  const switchDomain = useCallback((id: string) => {
-    window.history.pushState(null, '', `#${id}`);
-    setDomain(id);
+  const navigate = useCallback((id: string) => {
+    window.history.pushState(null, '', id === OVERVIEW ? window.location.pathname : `#${id}`);
+    setPageId(id);
+    window.scrollTo(0, 0);
   }, []);
 
   const filterOptions = useMemo(
@@ -75,7 +72,7 @@ export default function App() {
 
   const filtered = useMemo(() => filterArticles(articles, filters), [articles, filters]);
 
-  useEffect(() => { setPage(1); }, [filters]);
+  useEffect(() => { setPageNum(1); }, [filters]);
 
   const handleToggle = useCallback((key: keyof FilterState, value: string) => {
     setFilters(prev => {
@@ -100,15 +97,19 @@ export default function App() {
 
   // 统计（随 peripheral 开关变化，与表格口径一致）
   const stats = useMemo(() => {
+    if (isOverview || !current) {
+      return index ? [
+        { num: index.unique_total, label: 'Articles' },
+        { num: index.domains.length, label: 'Modalities' },
+      ] : [];
+    }
     const shown = filters.showPeripheral ? articles : articles.filter(a => a.relevance !== 'peripheral');
-    return {
-      total: shown.length,
-      withData: shown.filter(a => a.has_new_data).length,
-      withCode: shown.filter(a => a.has_code).length,
-    };
-  }, [articles, filters.showPeripheral]);
-
-  const current = domains.find(d => d.id === domain);
+    return [
+      { num: shown.length, label: 'Articles' },
+      { num: shown.filter(a => a.has_new_data).length, label: 'With Data' },
+      { num: shown.filter(a => a.has_code).length, label: 'With Code' },
+    ];
+  }, [isOverview, current, index, articles, filters.showPeripheral]);
 
   if (error) {
     return (
@@ -120,40 +121,48 @@ export default function App() {
     );
   }
 
+  const showSpinner = !index || (!isOverview && loading);
+
   return (
     <div className="app">
       <header className="app-header">
         <div className="header-left">
-          <h1>PubMed Spatial Tracker</h1>
-          <p className="header-subtitle">{current?.subtitle ?? 'LLM-annotated spatial omics literature'}</p>
+          <h1>
+            <a href={window.location.pathname} className="header-home" onClick={e => { e.preventDefault(); navigate(OVERVIEW); }}>
+              PubMed Spatial Tracker
+            </a>
+          </h1>
+          <p className="header-subtitle">{current?.subtitle ?? 'LLM-annotated spatial omics literature from PubMed'}</p>
         </div>
-        {!loading && (
+        {!showSpinner && (
           <div className="header-stats">
-            <div className="stat">
-              <span className="stat-num">{stats.total.toLocaleString()}</span>
-              <span className="stat-label">Articles</span>
-            </div>
-            <div className="stat">
-              <span className="stat-num">{stats.withData.toLocaleString()}</span>
-              <span className="stat-label">With Data</span>
-            </div>
-            <div className="stat">
-              <span className="stat-num">{stats.withCode.toLocaleString()}</span>
-              <span className="stat-label">With Code</span>
-            </div>
+            {stats.map(s => (
+              <div className="stat" key={s.label}>
+                <span className="stat-num">{s.num.toLocaleString()}</span>
+                <span className="stat-label">{s.label}</span>
+              </div>
+            ))}
           </div>
         )}
       </header>
 
-      {domains.length > 1 && (
+      {index && (
         <nav className="domain-tabs" role="tablist">
+          <button
+            role="tab"
+            aria-selected={isOverview}
+            className={`domain-tab ${isOverview ? 'active' : ''}`}
+            onClick={() => navigate(OVERVIEW)}
+          >
+            Overview
+          </button>
           {domains.map(d => (
             <button
               key={d.id}
               role="tab"
               aria-selected={d.id === domain}
               className={`domain-tab ${d.id === domain ? 'active' : ''}`}
-              onClick={() => switchDomain(d.id)}
+              onClick={() => navigate(d.id)}
             >
               {d.label}
               <span className="domain-tab-count">{d.count.toLocaleString()}</span>
@@ -162,15 +171,17 @@ export default function App() {
         </nav>
       )}
 
-      {loading ? (
+      {showSpinner ? (
         <div className="app-loading">
           <div className="spinner" />
-          <p>Loading {current ? `${current.count.toLocaleString()} ${current.label.toLowerCase()} ` : ''}articles…</p>
+          <p>Loading {current ? `${current.count.toLocaleString()} ${current.label.toLowerCase()} articles` : ''}…</p>
         </div>
+      ) : isOverview ? (
+        <Overview index={index} ready={ready} onOpen={navigate} />
       ) : selectedArticle ? (
         <div className="main-area">
           <main className="content">
-            <ArticleDetail article={selectedArticle} onBack={() => setSelectedArticle(null)} />
+            <ArticleDetail article={selectedArticle} domain={domain} onBack={() => setSelectedArticle(null)} />
           </main>
         </div>
       ) : (
@@ -194,8 +205,8 @@ export default function App() {
             <main className="content">
               <DataTable
                 articles={filtered}
-                page={page}
-                onPageChange={setPage}
+                page={pageNum}
+                onPageChange={setPageNum}
                 onArticleClick={setSelectedArticle}
               />
             </main>

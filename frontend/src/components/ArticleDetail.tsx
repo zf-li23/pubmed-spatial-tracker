@@ -1,11 +1,27 @@
-import { Article, CONFIDENCE_MAP, CATEGORY_COLORS, RELEVANCE_MAP } from '../types';
+import { useEffect, useState } from 'react';
+import { Article, ArticleDetails, CONFIDENCE_MAP, CATEGORY_COLORS, RELEVANCE_MAP } from '../types';
+import { loadDetails } from '../utils';
 
 interface ArticleDetailProps {
   article: Article;
+  domain: string;
   onBack: () => void;
 }
 
-export default function ArticleDetail({ article, onBack }: ArticleDetailProps) {
+export default function ArticleDetail({ article, domain, onBack }: ArticleDetailProps) {
+  // 摘要 / MeSH / 关键词按需加载
+  const [details, setDetails] = useState<ArticleDetails | null>(null);
+  const [detailsState, setDetailsState] = useState<'loading' | 'ok' | 'error'>('loading');
+  useEffect(() => {
+    let cancelled = false;
+    setDetails(null);
+    setDetailsState('loading');
+    loadDetails(domain, article.pmid)
+      .then(d => { if (!cancelled) { setDetails(d); setDetailsState('ok'); } })
+      .catch(() => { if (!cancelled) setDetailsState('error'); });
+    return () => { cancelled = true; };
+  }, [domain, article.pmid]);
+
   const c = CONFIDENCE_MAP[article.confidence] ?? CONFIDENCE_MAP.medium;
   const catColor = CATEGORY_COLORS[article.category] || '#666';
 
@@ -112,19 +128,23 @@ export default function ArticleDetail({ article, onBack }: ArticleDetailProps) {
       </div>
 
       {/* 摘要 */}
-      {article.abstract && (
+      {detailsState === 'loading' && <p className="detail-loading">Loading abstract…</p>}
+      {detailsState === 'error' && (
+        <p className="detail-loading">Could not load the abstract. Use the PubMed link above.</p>
+      )}
+      {details?.abstract && (
         <section className="detail-section">
           <h3 className="detail-section-title">Abstract</h3>
-          <p className="detail-abstract">{article.abstract}</p>
+          <p className="detail-abstract">{details.abstract}</p>
         </section>
       )}
 
       {/* MeSH Terms */}
-      {article.mesh_terms.length > 0 && (
+      {details && details.mesh_terms.length > 0 && (
         <section className="detail-section">
           <h3 className="detail-section-title">MeSH Terms</h3>
           <div className="detail-chips">
-            {article.mesh_terms.map(m => (
+            {details.mesh_terms.map(m => (
               <span key={m} className="mesh-chip">{m}</span>
             ))}
           </div>
@@ -132,11 +152,11 @@ export default function ArticleDetail({ article, onBack }: ArticleDetailProps) {
       )}
 
       {/* Keywords */}
-      {article.keywords.length > 0 && (
+      {details && details.keywords.length > 0 && (
         <section className="detail-section">
           <h3 className="detail-section-title">Keywords</h3>
           <div className="detail-chips">
-            {article.keywords.map(k => (
+            {details.keywords.map(k => (
               <span key={k} className="keyword-chip">{k}</span>
             ))}
           </div>

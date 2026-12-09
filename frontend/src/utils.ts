@@ -1,24 +1,54 @@
-import { Article, DomainInfo, FilterOptions, FilterState } from './types';
+import { Article, ArticleDetails, FilterOptions, FilterState, SiteIndex } from './types';
 import { DOMAIN_META } from './domains';
 
-/** 读取可用的标签页列表（public/data/index.json） */
-export async function loadDomains(): Promise<DomainInfo[]> {
-  const resp = await fetch('./data/index.json');
-  if (!resp.ok) throw new Error(`Failed to load data index: ${resp.status}`);
-  const index: { id: string; count: number }[] = await resp.json();
-  return index.map(d => ({
-    id: d.id,
-    count: d.count,
-    label: DOMAIN_META[d.id]?.label ?? d.id,
-    subtitle: DOMAIN_META[d.id]?.subtitle ?? '',
-  }));
+async function getJson<T>(url: string): Promise<T> {
+  const resp = await fetch(url);
+  if (!resp.ok) throw new Error(`Failed to load ${url}: ${resp.status}`);
+  return resp.json();
 }
 
-/** 加载一个领域的文章（public/data/<domain>.json） */
-export async function loadArticles(domain: string): Promise<Article[]> {
-  const resp = await fetch(`./data/${domain}.json`);
-  if (!resp.ok) throw new Error(`Failed to load ${domain}: ${resp.status}`);
-  return resp.json();
+/** 读取标签页列表和总览统计（public/data/index.json） */
+export async function loadIndex(): Promise<SiteIndex> {
+  const index = await getJson<SiteIndex>('./data/index.json');
+  index.domains = index.domains.map(d => ({ ...d, ...DOMAIN_META[d.id] ?? { label: d.id, subtitle: '', description: '' } }));
+  return index;
+}
+
+// 同一个文件只请求一次：预加载和真正打开标签页共用同一个 Promise
+const listCache = new Map<string, Promise<Article[]>>();
+const detailCache = new Map<string, Promise<Record<string, ArticleDetails>>>();
+
+/** 加载一个领域的文章列表（public/data/<domain>.json） */
+export function loadArticles(domain: string): Promise<Article[]> {
+  if (!listCache.has(domain)) {
+    const p = getJson<Article[]>(`./data/${domain}.json`);
+    p.catch(() => listCache.delete(domain));  // 失败后允许重试
+    listCache.set(domain, p);
+  }
+  return listCache.get(domain)!;
+}
+
+/** 后台依次预加载多个领域（不并发，避免和当前页面抢带宽） */
+export async function prefetchArticles(domains: string[], onReady?: (domain: string) => void) {
+  for (const d of domains) {
+    try {
+      await loadArticles(d);
+      onReady?.(d);
+    } catch { /* 打开该标签页时会再报错 */ }
+  }
+}
+
+const N_SHARDS = 64;  // 与 scripts/convert_csv.py 保持一致
+
+/** 加载一篇文章的摘要 / MeSH / 关键词（按 PMID 分片存放） */
+export async function loadDetails(domain: string, pmid: string): Promise<ArticleDetails | null> {
+  const key = `${domain}/${Number(pmid) % N_SHARDS}`;
+  if (!detailCache.has(key)) {
+    const p = getJson<Record<string, ArticleDetails>>(`./data/details/${key}.json`);
+    p.catch(() => detailCache.delete(key));
+    detailCache.set(key, p);
+  }
+  return (await detailCache.get(key)!)[pmid] ?? null;
 }
 
 /** 根据筛选条件过滤文章 */

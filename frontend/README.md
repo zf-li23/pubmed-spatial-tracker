@@ -39,12 +39,14 @@ npm run build
 
 ```
 data/<domain>/annotated_articles.csv  ──┐  (LLM 标注：category/tags/technology/...)
-                                        ├── scripts/convert_csv.py ──→ public/data/<domain>.json
-data/<domain>/articles.csv           ──┘  (PubMed 元数据：title/abstract/mesh_terms/...)
-                                                                  └─→ public/data/index.json（可用的标签页及篇数）
+                                        ├── scripts/convert_csv.py ──→ public/data/<domain>.json            列表（不含摘要）
+data/<domain>/articles.csv           ──┘  (PubMed 元数据)               ├─→ public/data/details/<domain>/<k>.json 摘要/MeSH/关键词，按 PMID % 64 分片
+                                                                         └─→ public/data/index.json              标签页列表 + 总览页统计
 ```
 
-每个领域（`transcriptomics` / `proteomics` / `multiomics`）以 PMID 为键合并两个 CSV，生成一份 JSON；网站按标签页按需加载。还没有数据的领域会被跳过，只有一个领域时不显示标签栏。
+- 打开网站先进入**总览页**（无 hash），介绍各标签页；同时在后台依次预加载各标签页的列表（URL 中指定的标签页优先）。
+- 列表 JSON 不含摘要（摘要占原数据约 70%），gzip 后空转约 1 MB；点开文章详情时才下载对应的分片（约 130 KB）。
+- 每个领域以 PMID 为键合并两个 CSV；还没有数据的领域会被跳过。
 
 ## 技术栈
 

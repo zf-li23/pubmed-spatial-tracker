@@ -1,13 +1,10 @@
-/** 一篇文章的完整数据（annotated + articles 合并） */
+/** 列表视图中的一篇文章（摘要 / MeSH / 关键词在 ArticleDetails 中按需加载） */
 export interface Article {
   pmid: string;
   title: string;
   doi: string;
-  abstract: string;
   pub_year: string;
   journal: string;
-  mesh_terms: string[];
-  keywords: string[];
   // LLM 标注字段
   category: string;
   tags: string[];
@@ -21,12 +18,32 @@ export interface Article {
   modalities?: string[];
 }
 
-/** 一个标签页（领域） */
+/** 打开详情页时才加载的字段 */
+export interface ArticleDetails {
+  abstract: string;
+  mesh_terms: string[];
+  keywords: string[];
+}
+
+/** 一个标签页（领域）：index.json 中的统计 + domains.ts 中的说明 */
 export interface DomainInfo {
   id: string;
   label: string;
   subtitle: string;
+  description: string;
   count: number;
+  shown: number;
+  peripheral: number;
+  this_year: number;
+  with_data: number;
+  with_code: number;
+  top_technologies: string[];
+}
+
+export interface SiteIndex {
+  built: string;
+  unique_total: number;
+  domains: DomainInfo[];
 }
 
 /** 筛选状态 */

@@ -6,7 +6,7 @@ venv/
 .env
 
 # Frontend (generated / built in CI)
-frontend/public/data/*.json
+frontend/public/data/
 frontend/dist/
 node_modules/
 
