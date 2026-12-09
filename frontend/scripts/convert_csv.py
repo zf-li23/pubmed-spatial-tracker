@@ -83,6 +83,9 @@ def convert(domain: str) -> int | None:
                 article['modalities'] = split_semicolon(row['modalities'])
             articles.append(article)
 
+    # Newest first: by publication year, then by PMID (assigned in indexing order)
+    articles.sort(key=lambda a: (a['pub_year'], int(a['pmid']) if a['pmid'].isdigit() else 0), reverse=True)
+
     out_path = os.path.join(OUT_DIR, f'{domain}.json')
     with open(out_path, 'w', encoding='utf-8') as f:
         json.dump(articles, f, ensure_ascii=False, separators=(',', ':'))

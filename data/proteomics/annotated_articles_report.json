@@ -1,0 +1,23 @@
+{
+  "total": 6604,
+  "category_distribution": {
+    "Research": 4554,
+    "Technology": 1076,
+    "Review": 611,
+    "Protocol": 265,
+    "Benchmark": 55,
+    "Data Resource": 43
+  },
+  "top_tags": {
+    "Cell Phenotyping": 4264,
+    "Biomarker & Prognosis": 2681,
+    "Multi-Modal Integration": 2458,
+    "Spatial Neighborhood & Niche": 2082,
+    "Tissue Architecture": 1693,
+    "Cell-Cell Interaction": 1221,
+    "Clinical Response Prediction": 1027,
+    "Spatial Statistics": 1010,
+    "Benchmarking & Evaluation": 535,
+    "Image Preprocessing": 354
+  }
+}

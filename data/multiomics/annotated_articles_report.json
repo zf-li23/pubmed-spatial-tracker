@@ -1,0 +1,23 @@
+{
+  "total": 1713,
+  "category_distribution": {
+    "Review": 687,
+    "Research": 637,
+    "Technology": 337,
+    "Protocol": 30,
+    "Data Resource": 13,
+    "Benchmark": 9
+  },
+  "top_tags": {
+    "Multi-Omics Integration": 1026,
+    "Metabolic Mapping": 880,
+    "Niche & Microenvironment": 475,
+    "Cell-Type Annotation & Deconvolution": 324,
+    "Cell-Cell Communication": 269,
+    "Spatial Domain Identification": 253,
+    "Gene Regulation & Chromatin": 226,
+    "Foundation / Deep Learning Model": 186,
+    "Benchmarking & Evaluation": 140,
+    "Preprocessing & QC": 116
+  }
+}
